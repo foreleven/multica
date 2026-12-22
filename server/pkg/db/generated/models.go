@@ -1870,6 +1870,78 @@ type McpOauthToken struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type MeegoCommentLink struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	CommentID       pgtype.UUID        `json:"comment_id"`
+	MeegoWorkItemID string             `json:"meego_work_item_id"`
+	MeegoCommentID  string             `json:"meego_comment_id"`
+	Direction       string             `json:"direction"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type MeegoIssueLink struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	BindingID          pgtype.UUID        `json:"binding_id"`
+	IssueID            pgtype.UUID        `json:"issue_id"`
+	MeegoProjectKey    string             `json:"meego_project_key"`
+	MeegoWorkItemType  string             `json:"meego_work_item_type"`
+	MeegoWorkItemID    string             `json:"meego_work_item_id"`
+	MeegoWebUrl        string             `json:"meego_web_url"`
+	MeegoFlowMode      string             `json:"meego_flow_mode"`
+	MeegoStatusKey     string             `json:"meego_status_key"`
+	MeegoStatusName    string             `json:"meego_status_name"`
+	LastMeegoUpdatedAt string             `json:"last_meego_updated_at"`
+	LastSyncHash       string             `json:"last_sync_hash"`
+	LastSyncedAt       pgtype.Timestamptz `json:"last_synced_at"`
+	LastSyncError      string             `json:"last_sync_error"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MeegoMemberMapping struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	MeegoUserKey string             `json:"meego_user_key"`
+	MeegoEmail   string             `json:"meego_email"`
+	MeegoName    string             `json:"meego_name"`
+	Source       string             `json:"source"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MeegoSpaceBinding struct {
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	ProjectID            pgtype.UUID        `json:"project_id"`
+	MeegoProjectKey      string             `json:"meego_project_key"`
+	MeegoSimpleName      string             `json:"meego_simple_name"`
+	MeegoSpaceName       string             `json:"meego_space_name"`
+	MeegoWebUrl          string             `json:"meego_web_url"`
+	WorkItemTypeKey      string             `json:"work_item_type_key"`
+	WorkItemTypeName     string             `json:"work_item_type_name"`
+	MqlFilter            string             `json:"mql_filter"`
+	SyncLimit            int32              `json:"sync_limit"`
+	PollIntervalSeconds  int32              `json:"poll_interval_seconds"`
+	Enabled              bool               `json:"enabled"`
+	SyncCommentsInbound  bool               `json:"sync_comments_inbound"`
+	SyncCommentsOutbound bool               `json:"sync_comments_outbound"`
+	SyncStatusOutbound   bool               `json:"sync_status_outbound"`
+	StatusMapping        []byte             `json:"status_mapping"`
+	LastSyncedAt         pgtype.Timestamptz `json:"last_synced_at"`
+	LastSyncStatus       string             `json:"last_sync_status"`
+	LastSyncError        string             `json:"last_sync_error"`
+	CreatedBy            pgtype.UUID        `json:"created_by"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	FieldMapping         []byte             `json:"field_mapping"`
+	SyncMode             string             `json:"sync_mode"`
+	ProjectMappingMode   string             `json:"project_mapping_mode"`
+}
+
 type Member struct {
 	ID           pgtype.UUID        `json:"id"`
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`

@@ -24,6 +24,7 @@ import {
 } from "@multica/ui/components/ui/input-otp";
 import { KeyRound } from "@multica/ui/icons";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
+import { KeyRound } from "@multica/ui/icons";
 import { useAuthStore } from "@multica/core/auth";
 import { useConfigStore } from "@multica/core/config";
 import { workspaceKeys } from "@multica/core/workspace/queries";
@@ -62,6 +63,15 @@ interface GoogleAuthConfig {
   statePayload?: GoogleOAuthStateMetadata;
 }
 
+interface SsoAuthConfig {
+  baseUrl: string;
+  clientId: string;
+  redirectUri: string;
+  displayName?: string;
+  /** Metadata stored in browser sessionStorage bound to the random OAuth CSRF state. */
+  statePayload?: GoogleOAuthStateMetadata;
+}
+
 interface CliCallbackConfig {
   /** Validated localhost callback URL */
   url: string;
@@ -77,6 +87,8 @@ interface LoginPageProps {
   onSuccess: () => void;
   /** Google OAuth config. Omit to disable Google login. */
   google?: GoogleAuthConfig;
+  /** Generic OAuth 2.0 SSO config. Omit to disable SSO login. */
+  sso?: SsoAuthConfig;
   /** CLI callback config for authorizing CLI tools. */
   cliCallback?: CliCallbackConfig;
   /** Called after a token is obtained (e.g. to set cookies). */
@@ -89,6 +101,10 @@ interface LoginPageProps {
    * offers it to an account whose only method is one.
    */
   onBrowserLogin?: () => void;
+  /** Override SSO login handler (e.g. desktop opens browser externally). When provided, renders the SSO button even if `sso` config is omitted. */
+  onSsoLogin?: () => void;
+  /** Optional custom label for the SSO button when `onSsoLogin` is used without `sso` config. */
+  ssoDisplayName?: string;
   /** Slot rendered at the bottom of the sign-in card, below the
    *  Google button. The web shell uses it for a "Prefer the desktop
    *  app?" prompt; desktop omits it (a download prompt inside the app
@@ -102,10 +118,13 @@ export function LoginPage({
   logo,
   onSuccess,
   google,
+  sso,
   cliCallback,
   onTokenObtained,
   onGoogleLogin,
   onBrowserLogin,
+  onSsoLogin,
+  ssoDisplayName,
   extra,
 }: LoginPageProps) {
   const { t } = useT("auth");
@@ -153,6 +172,9 @@ export function LoginPage({
   const passkeySignInAvailable = useConfigStore((s) => s.passkeySignInAvailable);
   const passkeysUsableHere = usePasskeysUsable();
   const offerPasskey = passkeySignInAvailable && (passkeysUsableHere || Boolean(onBrowserLogin));
+  const emailLoginEnabled = useConfigStore((s) => s.emailLoginEnabled);
+  const hasExternalProvider = Boolean(sso || onSsoLogin || google || onGoogleLogin);
+  const showEmailForm = emailLoginEnabled || !hasExternalProvider;
 
   // Check for existing session when CLI callback is present.
   // Prioritises cookie auth (= current browser session) to avoid authorising
@@ -432,7 +454,10 @@ export function LoginPage({
       return;
     }
     if (!google) return;
-    const state = createGoogleOAuthState(google.statePayload);
+    const state = createGoogleOAuthState({
+      ...google.statePayload,
+      provider: "google",
+    });
     const params = new URLSearchParams({
       client_id: google.clientId,
       redirect_uri: google.redirectUri,
@@ -444,6 +469,34 @@ export function LoginPage({
     });
     externalNavigation.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
   };
+
+  const handleSsoLogin = () => {
+    if (onSsoLogin) {
+      onSsoLogin();
+      return;
+    }
+    if (!sso) return;
+    const state = createGoogleOAuthState({
+      ...sso.statePayload,
+      provider: "sso",
+    });
+    const params = new URLSearchParams({
+      access_type: "online",
+      response_type: "code",
+      scope: "read",
+      client_id: sso.clientId,
+      redirect_uri: sso.redirectUri,
+      state,
+    });
+    const baseUrl = sso.baseUrl.replace(/\/+$/, "");
+    // eslint-disable-next-line no-restricted-syntax -- web OAuth redirect; Desktop passes onSsoLogin and returns above
+    window.location.href = `${baseUrl}/oauth2/authorize?${params}`;
+  };
+
+  const ssoButtonLabel =
+    sso?.displayName?.trim() ||
+    ssoDisplayName?.trim() ||
+    t(($) => $.signin.sso);
 
   const activeStep =
     step === "cli_confirm" && existingUser && cliCallback
@@ -584,46 +637,67 @@ export function LoginPage({
                     {t(($) => $.signin.description)}
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  {sessionExpired && (
-                    <Alert>
-                      <AlertDescription>
-                        {accessNotAllowed
-                          ? t(($) => $.errors.access_not_allowed)
-                          : t(($) => $.errors.session_expired)}
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  <form id="login-form" onSubmit={handleSendCode} className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="login-email">{t(($) => $.common.email)}</Label>
-                      <Input
-                        id="login-email"
-                        type="email"
-                        placeholder={t(($) => $.common.email_placeholder)}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        autoFocus
-                        required
-                      />
-                    </div>
-                    {error && (
-                      <p role="alert" className="text-body text-destructive">{error}</p>
+                {(showEmailForm || sessionExpired || error) && (
+                  <CardContent className="space-y-4">
+                    {sessionExpired && (
+                      <Alert>
+                        <AlertDescription>
+                          {accessNotAllowed
+                            ? t(($) => $.errors.access_not_allowed)
+                            : t(($) => $.errors.session_expired)}
+                        </AlertDescription>
+                      </Alert>
                     )}
-                  </form>
-                </CardContent>
+                    {showEmailForm ? (
+                      <form id="login-form" onSubmit={handleSendCode} className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="login-email">{t(($) => $.common.email)}</Label>
+                          <Input
+                            id="login-email"
+                            type="email"
+                            placeholder={t(($) => $.common.email_placeholder)}
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            autoFocus
+                            required
+                          />
+                        </div>
+                        {error && (
+                          <p role="alert" className="text-body text-destructive">{error}</p>
+                        )}
+                      </form>
+                    ) : error ? (
+                      <p role="alert" className="text-center text-body text-destructive">{error}</p>
+                    ) : null}
+                  </CardContent>
+                )}
                 <CardFooter className="flex flex-col gap-3">
-                  <Button
-                    type="submit"
-                    form="login-form"
-                    className="w-full"
-                    size="lg"
-                    disabled={!email || loading || passkeyPending}
-                  >
-                    {loading
-                      ? t(($) => $.signin.sending)
-                      : t(($) => $.signin.continue)}
-                  </Button>
+                  {showEmailForm && (
+                    <Button
+                      type="submit"
+                      form="login-form"
+                      className="w-full"
+                      size="lg"
+                      disabled={!email || loading || passkeyPending}
+                    >
+                      {loading
+                        ? t(($) => $.signin.sending)
+                        : t(($) => $.signin.continue)}
+                    </Button>
+                  )}
+                  {(sso || onSsoLogin) && (
+                    <Button
+                      type="button"
+                      variant={showEmailForm ? "outline" : "default"}
+                      className="w-full"
+                      size="lg"
+                      onClick={handleSsoLogin}
+                      disabled={loading || passkeyPending}
+                    >
+                      <KeyRound className="mr-2 h-4 w-4" />
+                      {ssoButtonLabel}
+                    </Button>
+                  )}
                   {(google || onGoogleLogin) && (
                     <Button
                       type="button"

@@ -41,7 +41,7 @@ import (
 //   - Definitions archive instead of delete; archived definitions reject new
 //     values but keep existing ones resolvable.
 const (
-	maxActivePropertiesPerWorkspace = 20
+	maxActivePropertiesPerWorkspace = 200
 	maxPropertySelectOptions        = 200
 	maxPropertyNameLen              = 32
 	maxPropertyIconLen              = 32
@@ -160,6 +160,10 @@ type UpdatePropertyRequest struct {
 	Icon        *string         `json:"icon"`
 	Config      *PropertyConfig `json:"config"`
 	Archived    *bool           `json:"archived"`
+}
+
+type ReorderPropertiesRequest struct {
+	IDs []string `json:"ids"`
 }
 
 // Validation
@@ -730,6 +734,127 @@ func (h *Handler) UpdateProperty(w http.ResponseWriter, r *http.Request) {
 	resp := propertyToResponse(property, 0)
 	h.publish(protocol.EventPropertyUpdated, workspaceID, "member", userID, map[string]any{"property": resp})
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// ReorderProperties atomically updates the display order of all active custom
+// properties in the workspace under the workspace property advisory lock.
+func (h *Handler) ReorderProperties(w http.ResponseWriter, r *http.Request) {
+	workspaceID, userID, ok := h.requirePropertyAdmin(w, r)
+	if !ok {
+		return
+	}
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
+	if !ok {
+		return
+	}
+
+	var req ReorderPropertiesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if len(req.IDs) == 0 {
+		writeError(w, http.StatusBadRequest, "ids must not be empty")
+		return
+	}
+
+	ids := make([]pgtype.UUID, 0, len(req.IDs))
+	seen := make(map[string]struct{}, len(req.IDs))
+	for _, raw := range req.IDs {
+		if _, duplicate := seen[raw]; duplicate {
+			writeError(w, http.StatusBadRequest, "duplicate ids")
+			return
+		}
+		seen[raw] = struct{}{}
+		idUUID, err := util.ParseUUID(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid property id")
+			return
+		}
+		ids = append(ids, idUUID)
+	}
+
+	var listed []db.IssueProperty
+	var httpStatus int
+	var httpMsg string
+	fail := func(status int, msg string) error {
+		httpStatus, httpMsg = status, msg
+		return errClientRejected
+	}
+
+	err := h.withPropertyLock(r, []string{"props:" + workspaceID}, func(q *db.Queries) error {
+		active, err := q.ListIssueProperties(r.Context(), db.ListIssuePropertiesParams{
+			WorkspaceID:     wsUUID,
+			IncludeArchived: false,
+		})
+		if err != nil {
+			return err
+		}
+		activeIDs := make(map[string]struct{}, len(active))
+		for _, prop := range active {
+			activeIDs[uuidToString(prop.ID)] = struct{}{}
+		}
+		for i, raw := range req.IDs {
+			if _, isActive := activeIDs[raw]; isActive {
+				continue
+			}
+			existing, err := q.GetIssueProperty(r.Context(), db.GetIssuePropertyParams{
+				ID:          ids[i],
+				WorkspaceID: wsUUID,
+			})
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				return fail(http.StatusNotFound, "property not found")
+			case err != nil:
+				return err
+			case existing.ArchivedAt.Valid:
+				return fail(http.StatusConflict, "archived properties cannot be reordered")
+			default:
+				return fail(http.StatusConflict, "property catalog changed during reorder")
+			}
+		}
+		if len(active) != len(ids) {
+			return fail(http.StatusConflict, "ids must name every active property in the workspace")
+		}
+
+		positions := make([]float64, len(ids))
+		for i := range ids {
+			positions[i] = float64(i + 1)
+		}
+		affected, err := q.ReorderIssueProperties(r.Context(), db.ReorderIssuePropertiesParams{
+			Ids:         ids,
+			WorkspaceID: wsUUID,
+			Positions:   positions,
+		})
+		if err != nil {
+			return err
+		}
+		if affected != int64(len(ids)) {
+			return fail(http.StatusConflict, "property catalog changed during reorder")
+		}
+
+		listed, err = q.ListIssueProperties(r.Context(), db.ListIssuePropertiesParams{
+			WorkspaceID:     wsUUID,
+			IncludeArchived: true,
+		})
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, errClientRejected) {
+			writeError(w, httpStatus, httpMsg)
+			return
+		}
+		slog.Warn("ReorderProperties failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to reorder properties")
+		return
+	}
+
+	h.publish(protocol.EventPropertyUpdated, workspaceID, "member", userID, map[string]any{"action": "reordered"})
+	resp := make([]PropertyResponse, len(listed))
+	for i, p := range listed {
+		resp[i] = propertyToResponse(p, 0)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"properties": resp, "total": len(resp)})
 }
 
 // Issue value handlers

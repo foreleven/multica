@@ -1177,7 +1177,11 @@ export interface AppConfigResponse {
   // (MUL-3254). Older servers omit the field; treat that as false.
   cdn_signed?: boolean;
   allow_signup: boolean;
+  email_login_enabled?: boolean;
   google_client_id?: string;
+  sso_base_url?: string;
+  sso_client_id?: string;
+  sso_display_name?: string;
   /** Whether this deployment explicitly opts in to RFC 1918 IPv4 CLI callbacks
    * (self-host LAN only; off by default so only loopback callbacks are allowed). */
   allow_private_cli_callback?: boolean;
@@ -1616,7 +1620,11 @@ export const AppConfigSchema = z.object({
   attachment_public_url: OptionalStringSchema,
   cdn_signed: BooleanWithDefaultSchema(false),
   allow_signup: BooleanWithDefaultSchema(true),
+  email_login_enabled: BooleanWithDefaultSchema(true).optional(),
   google_client_id: OptionalStringSchema,
+  sso_base_url: OptionalStringSchema,
+  sso_client_id: OptionalStringSchema,
+  sso_display_name: OptionalStringSchema,
   allow_private_cli_callback: BooleanWithDefaultSchema(false).optional(),
   posthog_key: OptionalStringSchema,
   posthog_host: OptionalStringSchema,
@@ -1644,7 +1652,11 @@ export const EMPTY_APP_CONFIG: AppConfigResponse = {
   attachment_public_url: "",
   cdn_signed: false,
   allow_signup: true,
+  email_login_enabled: true,
   google_client_id: "",
+  sso_base_url: "",
+  sso_client_id: "",
+  sso_display_name: "",
   allow_private_cli_callback: false,
   daemon_server_url: "",
   daemon_app_url: "",

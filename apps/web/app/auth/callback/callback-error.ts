@@ -12,6 +12,7 @@ export type CallbackError =
         | "signup_prohibited"
         | "email_not_allowed"
         | "google_account_no_email"
+        | "sso_account_no_email"
         | "oauth_code_invalid"
         | "two_factor_expired";
     }
@@ -33,6 +34,8 @@ export function callbackErrorFrom(err: unknown): CallbackError {
       return { kind: "email_not_allowed" };
     case "google_account_no_email":
       return { kind: "google_account_no_email" };
+    case "sso_account_no_email":
+      return { kind: "sso_account_no_email" };
     case "oauth_code_invalid":
       return { kind: "oauth_code_invalid" };
     default:

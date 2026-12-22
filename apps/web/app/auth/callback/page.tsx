@@ -357,6 +357,8 @@ function CallbackContent() {
         return t(($) => $.web.callback.email_not_allowed);
       case "google_account_no_email":
         return t(($) => $.web.callback.google_account_no_email);
+      case "sso_account_no_email":
+        return t(($) => $.web.callback.sso_account_no_email);
       case "oauth_code_invalid":
         return t(($) => $.web.callback.oauth_code_invalid);
       case "two_factor_expired":

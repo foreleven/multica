@@ -278,6 +278,7 @@ import { IssueSidebarFooter } from "./issue-sidebar-footer";
 import { SystemWakeupChips } from "./system-wakeup-chip";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { MetadataSection } from "./metadata-section";
+import { MeegoIssueLinkCard } from "./meego-link-card";
 import { IssueSidebarCollapsible, IssueSidebarSectionHeader, IssueSidebarPropertyGrid, IssueSidebarPropertySkeleton } from "./issue-sidebar-section";
 import { awaitingFirstAnswer, IssueSidebarSectionsInOrder } from "./issue-sidebar-loading";
 import { letSidebarSettingsDragKeysThrough } from "./issue-sidebar-settings";
@@ -4377,7 +4378,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     apps: <IssueAppsSection issueId={id} />,
     // Execution summary owns its query, realtime updates and disclosure.
     execution_log: <ExecutionLogSection key={id} issueId={id} identifier={issue.identifier} issueTitle={issue.title} hasChildren={childIssues.length > 0} />,
-    metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
+    metadata: (
+      <>
+        <MeegoIssueLinkCard issueId={id} metadata={issue.metadata ?? {}} />
+        <MetadataSection metadata={issue.metadata ?? {}} />
+      </>
+    ),
   };
 
   const sidebarContent = !sidebarMounted ? null : landingChromeHeld && (!desktopPage || !sidebarOpen) ? (

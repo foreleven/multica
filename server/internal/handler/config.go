@@ -27,8 +27,12 @@ type AppConfig struct {
 	// Public auth config consumed by the web app at runtime so self-hosted
 	// deployments do not need to rebuild the frontend image when operators
 	// toggle signup or wire Google OAuth.
-	AllowSignup    bool   `json:"allow_signup"`
-	GoogleClientID string `json:"google_client_id,omitempty"`
+	AllowSignup       bool   `json:"allow_signup"`
+	EmailLoginEnabled bool   `json:"email_login_enabled"`
+	GoogleClientID    string `json:"google_client_id,omitempty"`
+	SSOBaseURL        string `json:"sso_base_url,omitempty"`
+	SSOClientID       string `json:"sso_client_id,omitempty"`
+	SSODisplayName    string `json:"sso_display_name,omitempty"`
 	// AllowPrivateCliCallback mirrors ALLOW_PRIVATE_CLI_CALLBACK so self-hosted
 	// deployments on a private LAN can explicitly opt in to RFC 1918 IPv4 CLI
 	// callbacks. Omitted when false so loopback-only remains the safe default.
@@ -163,9 +167,15 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 		CommentDeleteKeepRepliesSupported:  true,
 		IssueBatchOpsSupported:             true,
 		AllowSignup:                        os.Getenv("ALLOW_SIGNUP") != "false",
+		EmailLoginEnabled:                  isEmailLoginEnabled(),
 		GoogleClientID:                     os.Getenv("GOOGLE_CLIENT_ID"),
 		AllowPrivateCliCallback:            os.Getenv("ALLOW_PRIVATE_CLI_CALLBACK") == "true",
 		WorkspaceCreationDisabled:          os.Getenv("DISABLE_WORKSPACE_CREATION") == "true",
+	}
+	if ssoBaseURL, ssoClientID := ssoPublicConfigFromEnv(); ssoBaseURL != "" && ssoClientID != "" {
+		config.SSOBaseURL = ssoBaseURL
+		config.SSOClientID = ssoClientID
+		config.SSODisplayName = strings.TrimSpace(os.Getenv("SSO_DISPLAY_NAME"))
 	}
 	if h.Storage != nil {
 		config.CdnDomain = h.Storage.CdnDomain()
@@ -204,6 +214,11 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, config)
+}
+
+func isEmailLoginEnabled() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("AUTH_EMAIL_LOGIN_ENABLED")))
+	return v != "false" && v != "0"
 }
 
 func daemonSetupURLsFromEnv() (string, string) {

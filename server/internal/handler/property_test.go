@@ -2387,3 +2387,68 @@ func TestPropertyContainsPrefilterKeepsResultsExact(t *testing.T) {
 		})
 	}
 }
+
+func TestReorderProperties(t *testing.T) {
+	p1 := createTestProperty(t, map[string]any{"name": "Reorder Alpha", "type": "text"})
+	p2 := createTestProperty(t, map[string]any{"name": "Reorder Beta", "type": "text"})
+	p3 := createTestProperty(t, map[string]any{"name": "Reorder Gamma", "type": "text"})
+	archived := createTestProperty(t, map[string]any{"name": "Reorder Archived", "type": "text"})
+
+	// Archive one property to verify archived definitions are excluded from reorder.
+	wArchive := httptest.NewRecorder()
+	reqArchive := withURLParam(newRequest(http.MethodPatch, "/api/properties/"+archived.ID, map[string]any{"archived": true}), "id", archived.ID)
+	testHandler.UpdateProperty(wArchive, reqArchive)
+	if wArchive.Code != http.StatusOK {
+		t.Fatalf("archive property: expected 200, got %d: %s", wArchive.Code, wArchive.Body.String())
+	}
+
+	// Empty ids -> 400.
+	testutil.Call(t, testHandler.ReorderProperties, newRequest(http.MethodPatch, "/api/properties/reorder", ReorderPropertiesRequest{
+		IDs: []string{},
+	})).Want(http.StatusBadRequest)
+
+	// Duplicate ids -> 400.
+	testutil.Call(t, testHandler.ReorderProperties, newRequest(http.MethodPatch, "/api/properties/reorder", ReorderPropertiesRequest{
+		IDs: []string{p1.ID, p1.ID},
+	})).Want(http.StatusBadRequest)
+
+	// Partial set -> 409.
+	testutil.Call(t, testHandler.ReorderProperties, newRequest(http.MethodPatch, "/api/properties/reorder", ReorderPropertiesRequest{
+		IDs: []string{p3.ID, p1.ID},
+	})).Want(http.StatusConflict)
+
+	// Archived property included -> 409 without mutating order.
+	testutil.Call(t, testHandler.ReorderProperties, newRequest(http.MethodPatch, "/api/properties/reorder", ReorderPropertiesRequest{
+		IDs: []string{p3.ID, p2.ID, p1.ID, archived.ID},
+	})).Want(http.StatusConflict)
+
+	// Unknown id -> 404.
+	testutil.Call(t, testHandler.ReorderProperties, newRequest(http.MethodPatch, "/api/properties/reorder", ReorderPropertiesRequest{
+		IDs: []string{p3.ID, p2.ID, p1.ID, uuid.NewString()},
+	})).Want(http.StatusNotFound)
+
+	// Valid full active reorder -> 200 and persisted in ListProperties order.
+	var reordered struct {
+		Properties []PropertyResponse `json:"properties"`
+	}
+	testutil.Call(t, testHandler.ReorderProperties, newRequest(http.MethodPatch, "/api/properties/reorder", ReorderPropertiesRequest{
+		IDs: []string{p3.ID, p1.ID, p2.ID},
+	})).Want(http.StatusOK).JSON(&reordered)
+
+	var listed struct {
+		Properties []PropertyResponse `json:"properties"`
+	}
+	testutil.Call(t, testHandler.ListProperties, newRequest(http.MethodGet, "/api/properties?include_usage=false", nil)).
+		Want(http.StatusOK).JSON(&listed)
+
+	gotIDs := make([]string, 0, len(listed.Properties))
+	for _, prop := range listed.Properties {
+		if prop.ID == p1.ID || prop.ID == p2.ID || prop.ID == p3.ID {
+			gotIDs = append(gotIDs, prop.ID)
+		}
+	}
+	wantIDs := []string{p3.ID, p1.ID, p2.ID}
+	if len(gotIDs) != len(wantIDs) || gotIDs[0] != wantIDs[0] || gotIDs[1] != wantIDs[1] || gotIDs[2] != wantIDs[2] {
+		t.Fatalf("ListProperties order = %v, want %v", gotIDs, wantIDs)
+	}
+}

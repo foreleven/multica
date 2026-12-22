@@ -2,6 +2,7 @@ export { propertyKeys, propertyListOptions, propertyUsageListOptions } from "./q
 export {
   useCreateProperty,
   useUpdateProperty,
+  useReorderProperties,
   useSetIssueProperty,
   useUnsetIssueProperty,
 } from "./mutations";

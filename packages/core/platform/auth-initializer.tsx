@@ -81,7 +81,11 @@ export function AuthInitializer({
         }
         configStore.getState().setAuthConfig({
           allowSignup: cfg.allow_signup,
+          emailLoginEnabled: cfg.email_login_enabled !== false,
           googleClientId: cfg.google_client_id,
+          ssoBaseUrl: cfg.sso_base_url,
+          ssoClientId: cfg.sso_client_id,
+          ssoDisplayName: cfg.sso_display_name,
           // Explicit self-host opt-in; absent/false keeps CLI callbacks loopback-only.
           allowPrivateCliCallback: cfg.allow_private_cli_callback === true,
           // Old servers omit this field — treat that as "creation allowed"

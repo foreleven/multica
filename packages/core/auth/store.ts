@@ -66,6 +66,7 @@ export interface AuthState {
   completeTwoFactor: (challenge: string, proof: TwoFactorVerification) => Promise<User>;
   /** Signs in with a passkey's answer alone; it takes no second step. */
   loginWithPasskey: (answer: PasskeySignInAnswer) => Promise<User>;
+  loginWithSso: (code: string, redirectUri: string) => Promise<User>;
   loginWithToken: (token: string) => Promise<User>;
   logout: () => void;
   sessionExpired: (reason?: SessionEndReason) => void;
@@ -122,6 +123,18 @@ export function createAuthStore(options: AuthStoreOptions) {
 
     loginWithPasskey: async (answer: PasskeySignInAnswer) =>
       startSession(await api.completePasskeyLogin(answer)),
+
+    loginWithSso: async (code: string, redirectUri: string) => {
+      const { token, user } = await api.ssoLogin(code, redirectUri);
+      if (!cookieAuth) {
+        storage.setItem("multica_token", token);
+        api.setToken(token);
+      }
+      onLogin?.();
+      identifyAnalytics(user.id, { email: user.email, name: user.name });
+      set({ user, isLoading: false, status: "authenticated", expired: false, accessNotAllowed: false });
+      return user;
+    },
 
     loginWithToken: async (token: string) => {
       storage.setItem("multica_token", token);

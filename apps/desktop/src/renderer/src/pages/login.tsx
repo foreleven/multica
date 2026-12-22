@@ -1,9 +1,16 @@
 import { LoginPage } from "@multica/views/auth";
 import { DragStrip } from "@multica/views/platform";
 import { MulticaIcon } from "@multica/ui/components/common/multica-icon";
+import { useConfigStore } from "@multica/core/config";
 
 export function DesktopLoginPage() {
-  const handleGoogleLogin = () => {
+  const googleClientId = useConfigStore((s) => s.googleClientId);
+  const ssoBaseUrl = useConfigStore((s) => s.ssoBaseUrl);
+  const ssoClientId = useConfigStore((s) => s.ssoClientId);
+  const ssoDisplayName = useConfigStore((s) => s.ssoDisplayName);
+  const ssoConfigured = Boolean(ssoBaseUrl && ssoClientId);
+
+  const handleBrowserLogin = () => {
     // Ask main to mint a one-time nonce and open the web login page in the
     // default browser. The deep-link callback is accepted only with that nonce.
     void window.desktopAPI.startBrowserLogin();
@@ -24,7 +31,9 @@ export function DesktopLoginPage() {
           // Auth store update triggers AppContent re-render → shows DesktopShell.
           // Initial workspace navigation happens in routes.tsx via IndexRedirect.
         }}
-        onGoogleLogin={handleGoogleLogin}
+        onSsoLogin={ssoConfigured ? handleBrowserLogin : undefined}
+        ssoDisplayName={ssoDisplayName || undefined}
+        onGoogleLogin={googleClientId || !ssoConfigured ? handleBrowserLogin : undefined}
         onBrowserLogin={handlePasskeyLogin}
       />
     </div>

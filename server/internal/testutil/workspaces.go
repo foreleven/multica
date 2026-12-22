@@ -101,6 +101,10 @@ deleted_lark_outbound_card_message AS (
     DELETE FROM lark_outbound_card_message
     WHERE chat_session_id IN (SELECT id FROM chat_session WHERE workspace_id IN (SELECT id FROM doomed))
 ),
+deleted_meego_comment_link AS (DELETE FROM meego_comment_link WHERE workspace_id IN (SELECT id FROM doomed)),
+deleted_meego_issue_link AS (DELETE FROM meego_issue_link WHERE workspace_id IN (SELECT id FROM doomed)),
+deleted_meego_member_mapping AS (DELETE FROM meego_member_mapping WHERE workspace_id IN (SELECT id FROM doomed)),
+deleted_meego_space_binding AS (DELETE FROM meego_space_binding WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_member AS (DELETE FROM member WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_notification_preference AS (DELETE FROM notification_preference WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_pinned_item AS (DELETE FROM pinned_item WHERE workspace_id IN (SELECT id FROM doomed)),

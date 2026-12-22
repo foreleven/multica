@@ -13,7 +13,11 @@ interface ConfigState {
   // storage URL on that domain as a loadable media source (MUL-3254).
   cdnSigned: boolean;
   allowSignup: boolean;
+  emailLoginEnabled: boolean;
   googleClientId: string;
+  ssoBaseUrl: string;
+  ssoClientId: string;
+  ssoDisplayName: string;
   // Explicit self-host opt-in for RFC 1918 IPv4 CLI callback hosts. Defaults
   // to false so only loopback hosts (localhost, 127.0.0.1, [::1]) are accepted.
   allowPrivateCliCallback: boolean;
@@ -74,7 +78,11 @@ interface ConfigState {
   setAttachmentPublicUrl: (url?: string) => void;
   setAuthConfig: (config: {
     allowSignup: boolean;
+    emailLoginEnabled?: boolean;
     googleClientId?: string;
+    ssoBaseUrl?: string;
+    ssoClientId?: string;
+    ssoDisplayName?: string;
     allowPrivateCliCallback?: boolean;
     workspaceCreationDisabled?: boolean;
     vcsIntegrationAvailable?: boolean;
@@ -104,7 +112,11 @@ export const configStore = createStore<ConfigState>((set) => ({
   attachmentPublicUrl: "",
   cdnSigned: false,
   allowSignup: true,
+  emailLoginEnabled: true,
   googleClientId: "",
+  ssoBaseUrl: "",
+  ssoClientId: "",
+  ssoDisplayName: "",
   allowPrivateCliCallback: false,
   daemonServerUrl: "",
   daemonAppUrl: "",
@@ -128,14 +140,22 @@ export const configStore = createStore<ConfigState>((set) => ({
   setAttachmentPublicUrl: (url = "") => set({ attachmentPublicUrl: url }),
   setAuthConfig: ({
     allowSignup,
+    emailLoginEnabled = true,
     googleClientId = "",
+    ssoBaseUrl = "",
+    ssoClientId = "",
+    ssoDisplayName = "",
     allowPrivateCliCallback = false,
     workspaceCreationDisabled = false,
     vcsIntegrationAvailable = false,
   }) =>
     set({
       allowSignup,
+      emailLoginEnabled,
       googleClientId,
+      ssoBaseUrl,
+      ssoClientId,
+      ssoDisplayName,
       allowPrivateCliCallback,
       workspaceCreationDisabled,
       vcsIntegrationAvailable,

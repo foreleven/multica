@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { cn } from "@multica/ui/lib/utils";
 
 // The table shared by the settings catalogs of small named things: Labels,
@@ -57,6 +57,8 @@ export function CatalogRow({
   meta,
   menu,
   className,
+  rowRef,
+  style,
 }: {
   /** First column; also the first line when narrow. */
   name: ReactNode;
@@ -64,9 +66,13 @@ export function CatalogRow({
   meta: ReactNode;
   menu?: ReactNode;
   className?: string;
+  rowRef?: Ref<HTMLDivElement>;
+  style?: CSSProperties;
 }) {
   return (
     <div
+      ref={rowRef}
+      style={style}
       className={cn(
         "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 @3xl/catalog:grid-cols-(--catalog-columns) @3xl/catalog:gap-4",
         className,

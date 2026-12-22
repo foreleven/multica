@@ -77,6 +77,9 @@ function LoginPageContent() {
   const qc = useQueryClient();
   const { t } = useT("auth");
   const googleClientId = useConfigStore((state) => state.googleClientId);
+  const ssoBaseUrl = useConfigStore((state) => state.ssoBaseUrl);
+  const ssoClientId = useConfigStore((state) => state.ssoClientId);
+  const ssoDisplayName = useConfigStore((state) => state.ssoDisplayName);
   const allowPrivateCliCallback = useConfigStore(
     (state) => state.allowPrivateCliCallback,
   );
@@ -404,6 +407,17 @@ function LoginPageContent() {
             ? {
                 clientId: googleClientId,
                 redirectUri: `${window.location.origin}/auth/callback`,
+                statePayload: googleStatePayload,
+              }
+            : undefined
+        }
+        sso={
+          ssoBaseUrl && ssoClientId
+            ? {
+                baseUrl: ssoBaseUrl,
+                clientId: ssoClientId,
+                redirectUri: `${window.location.origin}/auth/sso/callback`,
+                displayName: ssoDisplayName || undefined,
                 statePayload: googleStatePayload,
               }
             : undefined

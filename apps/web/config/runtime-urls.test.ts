@@ -265,6 +265,11 @@ describe("runtimeRewriteDestination", () => {
       }),
     ).toBe("http://backend:8080/auth/send-code");
     expect(
+      runtimeRewriteDestination("/auth/sso", {
+        REMOTE_API_URL: "http://backend:8080",
+      }),
+    ).toBe("http://backend:8080/auth/sso");
+    expect(
       runtimeRewriteDestination("/api/avatars/signature/a.png", {
         REMOTE_API_URL: "http://backend:8080",
       }),
@@ -273,6 +278,11 @@ describe("runtimeRewriteDestination", () => {
 
   it("does not rewrite frontend auth callback pages", () => {
     expect(runtimeRewriteDestination("/auth/callback", {})).toBeUndefined();
+    expect(
+      runtimeRewriteDestination("/auth/sso/callback", {
+        REMOTE_API_URL: "http://backend:8080",
+      }),
+    ).toBeUndefined();
     expect(
       runtimeRewriteDestination("/auth/hg-sso/callback", {}),
     ).toBeUndefined();

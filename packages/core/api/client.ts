@@ -1,5 +1,47 @@
 import { getSignupSourcePayload } from "../analytics/signup-source";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
+import {
+  EMPTY_MEEGO_AUTH_STATUS,
+  EMPTY_MEEGO_SAMPLE_RESPONSE,
+  EMPTY_MEEGO_SPACE_BINDING,
+  EMPTY_MEEGO_SYNC_RESULT,
+  EMPTY_PUSH_ISSUE_COMMENT_RESPONSE,
+  EMPTY_PUSH_ISSUE_STATUS_RESPONSE,
+  EMPTY_SYNC_MEEGO_PROPERTIES_RESPONSE,
+  MeegoAuthStatusSchema,
+  MeegoFieldListSchema,
+  MeegoIssueLinkResponseSchema,
+  MeegoMemberMappingListSchema,
+  MeegoSampleResponseSchema,
+  MeegoSpaceBindingListSchema,
+  MeegoSpaceBindingSchema,
+  MeegoSpaceListSchema,
+  MeegoSprintListSchema,
+  MeegoSyncResultSchema,
+  MeegoWorkItemSummaryListSchema,
+  MeegoWorkItemTypeListSchema,
+  PushIssueCommentToMeegoResponseSchema,
+  PushIssueStatusToMeegoResponseSchema,
+  SyncMeegoBindingPropertiesResponseSchema,
+  type CreateMeegoBindingRequest,
+  type ImportMeegoWorkItemsRequest,
+  type MeegoAuthStatus,
+  type MeegoFieldDef,
+  type MeegoIssueLink,
+  type MeegoMemberMapping,
+  type MeegoSampleResponse,
+  type MeegoSpace,
+  type MeegoSpaceBinding,
+  type MeegoSprint,
+  type MeegoSyncResult,
+  type MeegoWorkItemSummary,
+  type MeegoWorkItemType,
+  type PushIssueCommentToMeegoResponse,
+  type PushIssueStatusToMeegoResponse,
+  type SyncMeegoBindingPropertiesRequest,
+  type SyncMeegoBindingPropertiesResponse,
+  type UpdateMeegoBindingRequest,
+} from "../meego/schema";
 import type { AccountDeletionPreflight } from "../types/account-deletion";
 import type {
   PasskeyCeremony,
@@ -1806,6 +1848,13 @@ export class ApiClient {
       body: JSON.stringify({ challenge }),
     });
     return this.parsePasskeyCeremony(raw);
+  }
+
+  async ssoLogin(code: string, redirectUri: string): Promise<LoginResponse> {
+    return this.fetch("/auth/sso", {
+      method: "POST",
+      body: JSON.stringify({ code, redirect_uri: redirectUri }),
+    });
   }
 
   async logout(): Promise<void> {
@@ -6681,6 +6730,16 @@ export class ApiClient {
     });
   }
 
+  async reorderProperties(ids: string[]): Promise<ListPropertiesResponse> {
+    const raw = await this.fetch<unknown>(`/api/properties/reorder`, {
+      method: "PATCH",
+      body: JSON.stringify({ ids }),
+    });
+    return parseWithFallback(raw, ListPropertiesResponseSchema, EMPTY_LIST_PROPERTIES_RESPONSE, {
+      endpoint: "PATCH /api/properties/reorder",
+    });
+  }
+
   async setIssueProperty(issueId: string, propertyId: string, value: IssuePropertyValue): Promise<IssuePropertiesResponse> {
     const raw = await this.fetch<unknown>(`/api/issues/${issueId}/properties/${propertyId}`, {
       method: "PUT",
@@ -8073,6 +8132,257 @@ export class ApiClient {
       RedeemTelegramBindingTokenResponseSchema,
       EMPTY_REDEEM_TELEGRAM_BINDING_TOKEN_RESPONSE,
       { endpoint: "POST /api/telegram/binding/redeem" },
+    );
+  }
+
+  // Meego (Feishu Project) integration
+  async getMeegoStatus(): Promise<MeegoAuthStatus> {
+    const raw = await this.fetch<unknown>("/api/meego/status");
+    return parseWithFallback(raw, MeegoAuthStatusSchema, EMPTY_MEEGO_AUTH_STATUS, {
+      endpoint: "GET /api/meego/status",
+    });
+  }
+
+  async searchMeegoSpaces(query = ""): Promise<MeegoSpace[]> {
+    const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+    const raw = await this.fetch<unknown>(`/api/meego/spaces${qs}`);
+    const parsed = parseWithFallback(
+      raw,
+      MeegoSpaceListSchema,
+      { spaces: [] },
+      { endpoint: "GET /api/meego/spaces" },
+    );
+    return parsed.spaces;
+  }
+
+  async listMeegoWorkItemTypes(projectKey: string): Promise<MeegoWorkItemType[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/meego/spaces/${encodeURIComponent(projectKey)}/types`,
+    );
+    const parsed = parseWithFallback(
+      raw,
+      MeegoWorkItemTypeListSchema,
+      { types: [] },
+      { endpoint: "GET /api/meego/spaces/:projectKey/types" },
+    );
+    return parsed.types;
+  }
+
+  async listMeegoFields(projectKey: string, workItemTypeKey = "story"): Promise<MeegoFieldDef[]> {
+    const qs = `?work_item_type_key=${encodeURIComponent(workItemTypeKey)}`;
+    const raw = await this.fetch<unknown>(
+      `/api/meego/spaces/${encodeURIComponent(projectKey)}/fields${qs}`,
+    );
+    const parsed = parseWithFallback(
+      raw,
+      MeegoFieldListSchema,
+      { fields: [] },
+      { endpoint: "GET /api/meego/spaces/:projectKey/fields" },
+    );
+    return parsed.fields;
+  }
+
+  async listMeegoSprints(projectKey: string): Promise<MeegoSprint[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/meego/spaces/${encodeURIComponent(projectKey)}/sprints`,
+    );
+    const parsed = parseWithFallback(
+      raw,
+      MeegoSprintListSchema,
+      { sprints: [] },
+      { endpoint: "GET /api/meego/spaces/:projectKey/sprints" },
+    );
+    return parsed.sprints;
+  }
+
+  async getMeegoSample(
+    projectKey: string,
+    body: {
+      work_item_type_key?: string;
+      work_item_id_or_url?: string;
+      simple_name?: string;
+    },
+  ): Promise<MeegoSampleResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/meego/spaces/${encodeURIComponent(projectKey)}/sample`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+    return parseWithFallback(raw, MeegoSampleResponseSchema, EMPTY_MEEGO_SAMPLE_RESPONSE, {
+      endpoint: "POST /api/meego/spaces/:projectKey/sample",
+    });
+  }
+
+  async listMeegoBindings(): Promise<MeegoSpaceBinding[]> {
+    const raw = await this.fetch<unknown>("/api/meego/bindings");
+    const parsed = parseWithFallback(
+      raw,
+      MeegoSpaceBindingListSchema,
+      { bindings: [] },
+      { endpoint: "GET /api/meego/bindings" },
+    );
+    return parsed.bindings;
+  }
+
+  async listMeegoBindingWorkItems(bindingId: string): Promise<MeegoWorkItemSummary[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/meego/bindings/${encodeURIComponent(bindingId)}/work-items`,
+    );
+    const parsed = parseWithFallback(
+      raw,
+      MeegoWorkItemSummaryListSchema,
+      { items: [] },
+      { endpoint: "GET /api/meego/bindings/:id/work-items" },
+    );
+    return parsed.items;
+  }
+
+  async importMeegoWorkItems(body: ImportMeegoWorkItemsRequest): Promise<MeegoSyncResult> {
+    const raw = await this.fetch<unknown>("/api/meego/import", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(raw, MeegoSyncResultSchema, EMPTY_MEEGO_SYNC_RESULT, {
+      endpoint: "POST /api/meego/import",
+    });
+  }
+
+  async listMeegoMemberMappings(): Promise<MeegoMemberMapping[]> {
+    const raw = await this.fetch<unknown>("/api/meego/members");
+    const parsed = parseWithFallback(
+      raw,
+      MeegoMemberMappingListSchema,
+      { members: [] },
+      { endpoint: "GET /api/meego/members" },
+    );
+    return parsed.members;
+  }
+
+  async upsertMeegoMemberMapping(
+    userId: string,
+    body: { meego_user_key: string; meego_name?: string },
+  ): Promise<void> {
+    await this.fetch(`/api/meego/members/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  }
+
+  async createMeegoBinding(body: CreateMeegoBindingRequest): Promise<MeegoSpaceBinding> {
+    const raw = await this.fetch<unknown>("/api/meego/bindings", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(raw, MeegoSpaceBindingSchema, EMPTY_MEEGO_SPACE_BINDING, {
+      endpoint: "POST /api/meego/bindings",
+    });
+  }
+
+  async updateMeegoBinding(
+    id: string,
+    body: UpdateMeegoBindingRequest,
+  ): Promise<MeegoSpaceBinding> {
+    const raw = await this.fetch<unknown>(`/api/meego/bindings/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(raw, MeegoSpaceBindingSchema, EMPTY_MEEGO_SPACE_BINDING, {
+      endpoint: "PATCH /api/meego/bindings/:id",
+    });
+  }
+
+  async deleteMeegoBinding(id: string): Promise<void> {
+    await this.fetch(`/api/meego/bindings/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  }
+
+  async syncMeegoBinding(id: string): Promise<MeegoSyncResult> {
+    const raw = await this.fetch<unknown>(`/api/meego/bindings/${encodeURIComponent(id)}/sync`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, MeegoSyncResultSchema, EMPTY_MEEGO_SYNC_RESULT, {
+      endpoint: "POST /api/meego/bindings/:id/sync",
+    });
+  }
+
+  async syncMeegoBindingProperties(
+    id: string,
+    body: SyncMeegoBindingPropertiesRequest,
+  ): Promise<SyncMeegoBindingPropertiesResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/meego/bindings/${encodeURIComponent(id)}/sync-properties`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+    return parseWithFallback(
+      raw,
+      SyncMeegoBindingPropertiesResponseSchema,
+      EMPTY_SYNC_MEEGO_PROPERTIES_RESPONSE,
+      { endpoint: "POST /api/meego/bindings/:id/sync-properties" },
+    );
+  }
+
+  async getIssueMeegoLink(issueId: string): Promise<MeegoIssueLink | null> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(issueId)}/meego`);
+    const parsed = parseWithFallback(
+      raw,
+      MeegoIssueLinkResponseSchema,
+      { link: null },
+      { endpoint: "GET /api/issues/:id/meego" },
+    );
+    return parsed.link;
+  }
+
+  async syncIssueFromMeego(issueId: string): Promise<MeegoSyncResult> {
+    const raw = await this.fetch<unknown>(
+      `/api/issues/${encodeURIComponent(issueId)}/meego/sync`,
+      { method: "POST" },
+    );
+    return parseWithFallback(raw, MeegoSyncResultSchema, EMPTY_MEEGO_SYNC_RESULT, {
+      endpoint: "POST /api/issues/:id/meego/sync",
+    });
+  }
+
+  async pushIssueStatusToMeego(
+    issueId: string,
+    targetStatus?: string,
+  ): Promise<PushIssueStatusToMeegoResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/issues/${encodeURIComponent(issueId)}/meego/push-status`,
+      {
+        method: "POST",
+        body: JSON.stringify(targetStatus ? { target_status: targetStatus } : {}),
+      },
+    );
+    return parseWithFallback(
+      raw,
+      PushIssueStatusToMeegoResponseSchema,
+      EMPTY_PUSH_ISSUE_STATUS_RESPONSE,
+      { endpoint: "POST /api/issues/:id/meego/push-status" },
+    );
+  }
+
+  async pushIssueCommentToMeego(
+    issueId: string,
+    content: string,
+  ): Promise<PushIssueCommentToMeegoResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/issues/${encodeURIComponent(issueId)}/meego/push-comment`,
+      {
+        method: "POST",
+        body: JSON.stringify({ content }),
+      },
+    );
+    return parseWithFallback(
+      raw,
+      PushIssueCommentToMeegoResponseSchema,
+      EMPTY_PUSH_ISSUE_COMMENT_RESPONSE,
+      { endpoint: "POST /api/issues/:id/meego/push-comment" },
     );
   }
 }

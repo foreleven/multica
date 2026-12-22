@@ -20,6 +20,7 @@ import { DeveloperAccessTab } from "./developer-access-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
 import { CodeTab } from "./code-tab";
+import { MeegoTab } from "./meego-tab";
 import { ChannelsTab } from "./channels-tab";
 import { NotificationsTab } from "./notifications-tab";
 import { TaxonomyTab } from "./taxonomy-tab";
@@ -110,6 +111,8 @@ function renderTabContent(
       return <QuickActionsTab />;
     case "code":
       return <CodeTab />;
+    case "meego":
+      return <MeegoTab />;
     case "channels":
       return <ChannelsTab />;
     case "mcp":

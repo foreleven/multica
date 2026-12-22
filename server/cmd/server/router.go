@@ -38,6 +38,7 @@ import (
 	composiointeg "github.com/multica-ai/multica/server/internal/integrations/composio"
 	"github.com/multica-ai/multica/server/internal/integrations/dingtalk"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/integrations/meego"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
 	"github.com/multica-ai/multica/server/internal/integrations/telegram"
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
@@ -518,6 +519,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		registerCollabListeners(bus, collabClient)
 	}
 	h.ThemeStore = themeStoreFromEnv()
+	if os.Getenv("MEEGO_INTEGRATION_ENABLED") != "false" {
+		h.MeegoSync = meego.NewSyncService(pool, queries, bus, meego.NewClientFromEnv())
+		h.MeegoSync.RegisterEventListeners()
+	}
 	h.TaskService.FeatureFlags = opts.FeatureFlags
 	h.TaskService.Metrics = opts.BusinessMetrics
 	h.IssueService.Metrics = opts.BusinessMetrics
@@ -1817,6 +1822,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// Signing in with a passkey alone: it carries both factors.
 	r.With(authVerifyRL).Post("/auth/passkey/begin", h.BeginDirectPasskeySignIn)
 	r.With(authVerifyRL).Post("/auth/passkey/finish", h.CompleteDirectPasskeySignIn)
+	r.With(authRL).Post("/auth/sso", h.SSOLogin)
 	// `multica login --remote` redeems its one-time code here (MUL-11130).
 	// Public because the CLI has no credential yet; redeeming also needs the
 	// PKCE verifier only that CLI holds.
@@ -1838,6 +1844,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// purpose: the bearer token in the URL path IS the credential. Workspace
 	// context is derived from the trigger row, never from request headers.
 	r.Post("/api/webhooks/autopilots/{token}", h.HandleAutopilotWebhook)
+	r.Post("/api/webhooks/meego/{bindingId}", h.HandleMeegoWebhook)
 	// GitHub App webhook (no Multica auth — requests are authenticated via
 	// HMAC-SHA256 signature in the handler) and post-install setup callback.
 	r.Post("/api/webhooks/github", h.HandleGitHubWebhook)
@@ -2546,6 +2553,26 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			})
 
 			// Issues
+			r.Route("/api/meego", func(r chi.Router) {
+				r.Use(handler.RequireHumanActor)
+				r.Get("/status", h.GetMeegoStatus)
+				r.Get("/spaces", h.SearchMeegoSpaces)
+				r.Get("/spaces/{projectKey}/types", h.ListMeegoWorkItemTypes)
+				r.Get("/spaces/{projectKey}/fields", h.ListMeegoFields)
+				r.Get("/spaces/{projectKey}/sprints", h.ListMeegoSprints)
+				r.Post("/spaces/{projectKey}/sample", h.GetMeegoSample)
+				r.Get("/bindings", h.ListMeegoBindings)
+				r.Post("/bindings", h.CreateMeegoBinding)
+				r.Patch("/bindings/{id}", h.UpdateMeegoBinding)
+				r.Delete("/bindings/{id}", h.DeleteMeegoBinding)
+				r.Get("/bindings/{id}/work-items", h.ListMeegoBindingWorkItems)
+				r.Post("/bindings/{id}/sync", h.SyncMeegoBinding)
+				r.Post("/bindings/{id}/sync-properties", h.SyncMeegoBindingProperties)
+				r.Post("/import", h.ImportMeegoWorkItems)
+				r.Get("/members", h.ListMeegoMemberMappings)
+				r.Put("/members/{userId}", h.UpsertMeegoMemberMapping)
+			})
+
 			r.Route("/api/issues", func(r chi.Router) {
 				r.Post("/table/groups", h.ListIssueTableGroups)
 				r.Post("/table/rows", h.ListIssueTableRows)
@@ -2602,6 +2629,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/wakeups/{wakeupID}/trigger", h.TriggerIssueWakeup)
 					r.Post("/wakeups/{wakeupID}/checkin", h.CheckInIssueWakeup)
 					r.Get("/wakeups/{wakeupID}/runs", h.ListIssueWakeupRuns)
+					r.Get("/meego", h.GetIssueMeegoLink)
+					r.Post("/meego/sync", h.SyncIssueFromMeego)
+					r.Post("/meego/push-status", h.PushIssueStatusToMeego)
+					r.Post("/meego/push-comment", h.PushIssueCommentToMeego)
 					r.Get("/system-wakeups", h.ListIssueSystemWakeups)
 					r.Put("/system-wakeups/{rule}", h.UpdateIssueSystemWakeup)
 					r.Get("/active-task", h.GetActiveTaskForIssue)
@@ -2662,6 +2693,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Route("/api/properties", func(r chi.Router) {
 				r.Get("/", h.ListProperties)
 				r.Post("/", h.CreateProperty)
+				r.Patch("/reorder", h.ReorderProperties)
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetProperty)
 					r.Patch("/", h.UpdateProperty)

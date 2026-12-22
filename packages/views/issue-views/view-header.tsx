@@ -13,6 +13,7 @@ import {
   ChevronDown,
   CircleUser,
   Copy,
+  Download,
   Layers,
   Link2,
   ListTodo,
@@ -46,6 +47,8 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import type { CreateIssueViewRequest, IssueView } from "@multica/core/api/schemas";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { meegoBindingsOptions } from "@multica/core/meego";
+import { useQuery } from "@tanstack/react-query";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useActiveIssueView } from "@multica/core/issue-views/use-active-view";
@@ -83,6 +86,7 @@ import { RefreshablePageIcon } from "../layout/refreshable-page-icon";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { ProjectIcon } from "../projects/components/project-icon";
 import { IssueDisplayControls, IssueFilterMenu } from "../issues/components/issues-header";
+import { MeegoImportDialog } from "../issues/components/meego-import-dialog";
 import { ChipSpan, useFilterChips, type FilterChip } from "../issues/components/filter-chips-bar";
 import { useViewBaseline } from "../issues/surface/view-baseline-context";
 import { WorkspaceAgentWorkingChip } from "../issues/components/workspace-agent-working-chip";
@@ -166,6 +170,11 @@ export function IssueViewHeader({
   const { activeView, setActive, missing } = useActiveIssueView(wsId, viewScope);
   const actions = useIssueViewActions();
   const [deleteTarget, setDeleteTarget] = useState<IssueView | null>(null);
+  const [meegoImportOpen, setMeegoImportOpen] = useState(false);
+  const { data: meegoBindings = [] } = useQuery({
+    ...meegoBindingsOptions(wsId),
+    enabled: !!wsId && !hideCreate && !roleLoading && role !== "guest",
+  });
   const renameTarget = useIssueViewRenameStore((s) => s.target);
   const startRename = useIssueViewRenameStore((s) => s.start);
   const stopRename = useIssueViewRenameStore((s) => s.stop);
@@ -594,6 +603,17 @@ export function IssueViewHeader({
             iconOnly
           />}
           {beforeCreate}
+          {!hideCreate && !roleLoading && role !== "guest" && meegoBindings.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2.5"
+              onClick={() => setMeegoImportOpen(true)}
+            >
+              <Download className="size-3.5" />
+              <span>{t(($) => $.meego.import_button_tooltip)}</span>
+            </Button>
+          )}
           {!hideCreate && !roleLoading && role !== "guest" && (
             <IconButton
               label={t(($) => $.views.new_issue)}
@@ -618,6 +638,13 @@ export function IssueViewHeader({
           onOpenChange={(open) => !open && setDeleteTarget(null)}
           onConfirm={actions.remove}
         />
+        {meegoBindings.length > 0 && (
+          <MeegoImportDialog
+            open={meegoImportOpen}
+            onOpenChange={setMeegoImportOpen}
+            defaultProjectId={base.kind === "project" ? base.project.id : undefined}
+          />
+        )}
       </IssueHeaderRow>
       <AnimatePresence initial={false}>
         {needsSetup && (

@@ -37,6 +37,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/integrations/dingtalk"
 	"github.com/multica-ai/multica/server/internal/integrations/ghsnapshot"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/integrations/meego"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
 	"github.com/multica-ai/multica/server/internal/integrations/telegram"
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
@@ -330,6 +331,7 @@ type Handler struct {
 	commentScanner               CommentScanner
 	// Test-only HTTP override; nil uses the default client in production.
 	googleOAuthHTTPClient *http.Client
+	ssoOAuthHTTPClient    *http.Client
 	// Test-only override; zero selects the attempt recorder's default timeout.
 	featureAttemptRecordTimeout time.Duration
 	// Optional overrides for per-email verification code lockout policy. Zero
@@ -342,6 +344,7 @@ type Handler struct {
 	// deployment surfaces a clear error instead of silently using a
 	// zero key. Wired in cmd/server/router.go after handler.New.
 	LarkInstallations *lark.InstallationService
+	MeegoSync         *meego.SyncService
 	LarkBindingTokens *lark.BindingTokenService
 	// LarkRegistration owns the device-flow install lifecycle: begin
 	// a registration session against accounts.feishu.cn, poll, and

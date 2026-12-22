@@ -15,9 +15,11 @@ import type {
   CreatePropertyRequest,
   UpdatePropertyRequest,
   Issue,
+  IssueProperty,
   IssuePropertyValue,
   IssuePropertyValues,
   ListIssuesCache,
+  ListPropertiesResponse,
 } from "../types";
 
 export function useCreateProperty() {
@@ -48,6 +50,52 @@ export function useUpdateProperty() {
       // option edits) changes how values render, and rows referencing an
       // archived definition must drop out of "+ Add property" menus.
       qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+    },
+  });
+}
+
+function compareProperties(a: IssueProperty, b: IssueProperty): number {
+  if (a.position !== b.position) return a.position - b.position;
+  return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+}
+
+/**
+ * Optimistic reorder of workspace custom properties. Snapshots every cached
+ * property catalog query under `propertyKeys.all(wsId)` (active list,
+ * full list, usage catalog), updates positions and order immediately, rolls
+ * back on error, and invalidates on settle.
+ */
+export function useReorderProperties() {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  return useMutation({
+    mutationFn: (orderedIds: string[]) => api.reorderProperties(orderedIds),
+    onMutate: async (orderedIds) => {
+      const rootKey = propertyKeys.all(wsId);
+      await qc.cancelQueries({ queryKey: rootKey });
+      const snapshots = qc.getQueriesData<ListPropertiesResponse>({ queryKey: rootKey });
+      const positionById = new Map(orderedIds.map((id, index) => [id, index + 1]));
+      for (const [key, old] of snapshots) {
+        if (!old) continue;
+        qc.setQueryData<ListPropertiesResponse>(key, {
+          ...old,
+          properties: old.properties
+            .map((p) =>
+              positionById.has(p.id) ? { ...p, position: positionById.get(p.id)! } : p,
+            )
+            .sort(compareProperties),
+        });
+      }
+      return { snapshots };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (!ctx) return;
+      for (const [key, snapshot] of ctx.snapshots) {
+        qc.setQueryData(key, snapshot);
+      }
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: propertyKeys.all(wsId) });
     },
   });
 }

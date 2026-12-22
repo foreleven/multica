@@ -1,27 +1,49 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
   GripVertical,
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   X,
 } from "@multica/ui/icons";
 import { toast } from "sonner";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import {
   propertyUsageListOptions,
   useCreateProperty,
+  useReorderProperties,
   useUpdateProperty,
 } from "@multica/core/properties";
+import { meegoBindingsOptions } from "@multica/core/meego";
 import type {
   IssueProperty,
   IssuePropertyOption,
@@ -30,6 +52,7 @@ import type {
 import { ISSUE_PROPERTY_TYPES, MAX_ISSUE_PROPERTY_SELECT_OPTIONS } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
+import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
@@ -64,6 +87,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import {
@@ -79,11 +103,12 @@ import {
 } from "../../common/property-icon";
 import { useLocale, useT } from "../../i18n";
 import { SETTINGS_SEARCH_INPUT_CLASS, SettingsReadOnlyNotice, SettingsTab } from "./settings-layout";
+import { MeegoSyncPropertiesDialog } from "./meego-sync-properties-dialog";
 import { CatalogHeader, CatalogRow, CatalogRows, CatalogTable } from "./catalog-table";
 import { cn } from "@multica/ui/lib/utils";
 import { paletteColor } from "@multica/core/appearance";
 
-const MAX_ACTIVE_PROPERTIES = 20;
+const MAX_ACTIVE_PROPERTIES = 200;
 
 interface OptionDraft {
   id?: string;
@@ -121,6 +146,7 @@ export function PropertiesTab({ embedded = false }: { embedded?: boolean } = {})
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<IssueProperty | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [meegoSyncOpen, setMeegoSyncOpen] = useState(false);
   const [pendingArchive, setPendingArchive] = useState<IssueProperty | null>(null);
 
   // SettingsPage already ran the initial member fetch before mounting this tab;
@@ -134,18 +160,83 @@ export function PropertiesTab({ embedded = false }: { embedded?: boolean } = {})
   const canManage = currentMember?.role === "owner" || currentMember?.role === "admin";
 
   const { data: properties = [], isLoading } = useQuery(propertyUsageListOptions(wsId));
+  const { data: meegoBindings = [] } = useQuery({
+    ...meegoBindingsOptions(wsId),
+    enabled: !!wsId && canManage,
+  });
   const update = useUpdateProperty();
+  const reorder = useReorderProperties();
+  const savingOrder = useRef(false);
 
-  const activeCount = useMemo(
-    () => properties.filter((p) => !p.archived).length,
-    [properties],
+  // Local order so drag-and-drop settles immediately before the query refetches.
+  const [order, setOrder] = useState(properties);
+  useEffect(() => setOrder(properties), [properties]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+
+  const activeOrder = useMemo(
+    () => order.filter((p) => !p.archived),
+    [order],
+  );
+  const activeCount = activeOrder.length;
+  const isFiltered = query.trim().length > 0;
+  const canDragReorder = canManage && !isFiltered && activeCount > 1;
+  const sortableIds = useMemo(
+    () => activeOrder.map((p) => p.id),
+    [activeOrder],
+  );
+
   const visible = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return properties
+    return order
       .filter((p) => (showArchived ? true : !p.archived))
       .filter((p) => !normalized || p.name.toLowerCase().includes(normalized));
-  }, [properties, query, showArchived]);
+  }, [order, query, showArchived]);
+
+  const commitActiveOrder = (nextActive: IssueProperty[]) => {
+    if (!canManage || savingOrder.current || nextActive.length < 2) return;
+    const archivedRows = order.filter((p) => p.archived);
+    const nextOrder = [
+      ...nextActive.map((p, index) => ({ ...p, position: index + 1 })),
+      ...archivedRows,
+    ];
+    savingOrder.current = true;
+    setOrder(nextOrder);
+    reorder
+      .mutateAsync(nextActive.map((p) => p.id))
+      .catch((error) => {
+        setOrder(properties);
+        toast.error(
+          error instanceof Error ? error.message : t(($) => $.properties.reorder_failed),
+        );
+      })
+      .finally(() => {
+        savingOrder.current = false;
+      });
+  };
+
+  const moveActive = (fromActiveIndex: number, toActiveIndex: number) => {
+    if (
+      fromActiveIndex < 0 ||
+      toActiveIndex < 0 ||
+      fromActiveIndex === toActiveIndex ||
+      fromActiveIndex >= activeOrder.length ||
+      toActiveIndex >= activeOrder.length
+    ) {
+      return;
+    }
+    commitActiveOrder(arrayMove(activeOrder, fromActiveIndex, toActiveIndex));
+  };
+
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id || !canDragReorder) return;
+    const fromIndex = activeOrder.findIndex((p) => p.id === active.id);
+    const toIndex = activeOrder.findIndex((p) => p.id === over.id);
+    moveActive(fromIndex, toIndex);
+  };
 
   const body = (
     <div className="space-y-5">
@@ -172,6 +263,17 @@ export function PropertiesTab({ embedded = false }: { embedded?: boolean } = {})
                 max: MAX_ACTIVE_PROPERTIES,
               })}
             </span>
+            {canManage && meegoBindings.length > 0 && (
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() => setMeegoSyncOpen(true)}
+                disabled={activeCount >= MAX_ACTIVE_PROPERTIES}
+              >
+                <RefreshCw className="size-4" />
+                {t(($) => $.meego.sync_props_trigger)}
+              </Button>
+            )}
             {canManage && (
               <Button
                 size="sm"
@@ -220,94 +322,73 @@ export function PropertiesTab({ embedded = false }: { embedded?: boolean } = {})
               )}
             </div>
           ) : (
-            <CatalogRows>
-              {visible.map((property) => (
-                <CatalogRow
-                  key={property.id}
-                  name={
-                    <div className="flex min-w-0 items-center gap-2">
-                      <PropertyIcon property={property} />
-                      <span className="truncate text-body font-medium">{property.name}</span>
-                      {property.archived && (
-                        <Badge variant="outline" className="shrink-0 text-micro">
-                          {t(($) => $.properties.archived_badge)}
-                        </Badge>
-                      )}
-                    </div>
-                  }
-                  meta={
-                    <>
-                      <span>
-                        <PropertyTypeLabel type={property.type} />
-                      </span>
-                      <PropertyOptionChips property={property} />
-                      <span className="tabular-nums">
-                        {t(($) => $.properties.usage_count, { count: property.usage_count ?? 0 })}
-                      </span>
-                      <span className="text-caption">
-                        {new Date(property.updated_at).toLocaleDateString(locale)}
-                      </span>
-                    </>
-                  }
-                  menu={
-                    canManage ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <IconButton
-                              variant="ghost"
-                              size="icon-sm"
-                              label={t(($) => $.properties.actions.open, { name: property.name })}
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </IconButton>
-                          }
-                        />
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => setEditing(property)}>
-                            <Pencil className="size-4" />
-                            {t(($) => $.properties.actions.edit)}
-                          </DropdownMenuItem>
-                          {property.archived ? (
-                            <DropdownMenuItem
-                              onClick={() =>
-                                update.mutate(
-                                  { id: property.id, archived: false },
-                                  {
-                                    onError: (error) =>
-                                      toast.error(
-                                        error instanceof Error
-                                          ? error.message
-                                          : t(($) => $.properties.save_failed),
-                                      ),
-                                  },
-                                )
-                              }
-                            >
-                              <ArchiveRestore className="size-4" />
-                              {t(($) => $.properties.actions.unarchive)}
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() => setPendingArchive(property)}
-                            >
-                              <Archive className="size-4" />
-                              {t(($) => $.properties.actions.archive)}
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ) : null
-                  }
-                />
-              ))}
-            </CatalogRows>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+                <CatalogRows>
+                  {visible.map((property) => {
+                    const activeIndex = property.archived
+                      ? -1
+                      : activeOrder.findIndex((p) => p.id === property.id);
+                    const canMoveRow =
+                      canManage && !property.archived && !reorder.isPending && activeIndex >= 0 && activeCount > 1;
+                    return (
+                      <SortablePropertyRow
+                        key={property.id}
+                        property={property}
+                        locale={locale}
+                        canManage={canManage}
+                        canDrag={canDragReorder && !property.archived}
+                        isReordering={reorder.isPending}
+                        onEdit={() => setEditing(property)}
+                        onUnarchive={() =>
+                          update
+                            .mutateAsync({ id: property.id, archived: false })
+                            .catch((error) =>
+                              toast.error(
+                                error instanceof Error
+                                  ? error.message
+                                  : t(($) => $.properties.save_failed),
+                              ),
+                            )
+                        }
+                        onArchive={() => setPendingArchive(property)}
+                        onMoveToTop={
+                          canMoveRow && activeIndex > 0
+                            ? () => moveActive(activeIndex, 0)
+                            : undefined
+                        }
+                        onMoveUp={
+                          canMoveRow && !isFiltered && activeIndex > 0
+                            ? () => moveActive(activeIndex, activeIndex - 1)
+                            : undefined
+                        }
+                        onMoveDown={
+                          canMoveRow && !isFiltered && activeIndex < activeCount - 1
+                            ? () => moveActive(activeIndex, activeIndex + 1)
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                </CatalogRows>
+              </SortableContext>
+            </DndContext>
           )}
         </CatalogTable>
       </div>
 
       <PropertyEditorDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {meegoBindings.length > 0 && (
+        <MeegoSyncPropertiesDialog
+          open={meegoSyncOpen}
+          onOpenChange={setMeegoSyncOpen}
+          bindings={meegoBindings}
+        />
+      )}
       <PropertyEditorDialog
         open={Boolean(editing)}
         onOpenChange={(open) => !open && setEditing(null)}
@@ -329,6 +410,144 @@ export function PropertiesTab({ embedded = false }: { embedded?: boolean } = {})
     >
       {body}
     </SettingsTab>
+  );
+}
+
+function SortablePropertyRow({
+  property,
+  locale,
+  canManage,
+  canDrag,
+  isReordering,
+  onEdit,
+  onUnarchive,
+  onArchive,
+  onMoveToTop,
+  onMoveUp,
+  onMoveDown,
+}: {
+  property: IssueProperty;
+  locale: string;
+  canManage: boolean;
+  canDrag: boolean;
+  isReordering: boolean;
+  onEdit: () => void;
+  onUnarchive: () => void;
+  onArchive: () => void;
+  onMoveToTop?: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) {
+  const { t } = useT("settings");
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: property.id,
+    disabled: !canDrag || isReordering,
+  });
+  const hasReorderActions = Boolean(onMoveToTop || onMoveUp || onMoveDown);
+
+  return (
+    <CatalogRow
+      rowRef={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn(
+        "bg-card motion-reduce:transition-none!",
+        isDragging && "relative z-10 shadow-surface",
+        property.archived && "opacity-60",
+      )}
+      name={
+        <div className="flex min-w-0 items-center gap-2">
+          {canDrag ? (
+            <TooltipHint label={t(($) => $.properties.actions.reorder, { name: property.name })}>
+              <button
+                type="button"
+                disabled={isReordering}
+                aria-label={t(($) => $.properties.actions.reorder, { name: property.name })}
+                className="-ml-1 flex size-6 shrink-0 touch-none items-center justify-center rounded-md cursor-grab text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring active:cursor-grabbing [@media(pointer:coarse)]:size-11"
+                {...attributes}
+                {...listeners}
+              >
+                <GripVertical className="size-4" />
+              </button>
+            </TooltipHint>
+          ) : null}
+          <PropertyIcon property={property} />
+          <span className="truncate text-body font-medium">{property.name}</span>
+          {property.archived && (
+            <Badge variant="outline" className="shrink-0 text-micro">
+              {t(($) => $.properties.archived_badge)}
+            </Badge>
+          )}
+        </div>
+      }
+      meta={
+        <>
+          <span>
+            <PropertyTypeLabel type={property.type} />
+          </span>
+          <PropertyOptionChips property={property} />
+          <span className="tabular-nums">
+            {t(($) => $.properties.usage_count, { count: property.usage_count ?? 0 })}
+          </span>
+          <span className="text-caption">
+            {new Date(property.updated_at).toLocaleDateString(locale)}
+          </span>
+        </>
+      }
+      menu={
+        canManage ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <IconButton
+                  variant="ghost"
+                  size="icon-sm"
+                  label={t(($) => $.properties.actions.open, { name: property.name })}
+                >
+                  <MoreHorizontal className="size-4" />
+                </IconButton>
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onEdit}>
+                <Pencil className="size-4" />
+                {t(($) => $.properties.actions.edit)}
+              </DropdownMenuItem>
+              {hasReorderActions && <DropdownMenuSeparator />}
+              {onMoveToTop && (
+                <DropdownMenuItem onClick={onMoveToTop}>
+                  <ArrowUp className="size-4" />
+                  {t(($) => $.properties.actions.move_to_top)}
+                </DropdownMenuItem>
+              )}
+              {onMoveUp && (
+                <DropdownMenuItem onClick={onMoveUp}>
+                  <ArrowUp className="size-4" />
+                  {t(($) => $.properties.actions.move_up)}
+                </DropdownMenuItem>
+              )}
+              {onMoveDown && (
+                <DropdownMenuItem onClick={onMoveDown}>
+                  <ArrowDown className="size-4" />
+                  {t(($) => $.properties.actions.move_down)}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              {property.archived ? (
+                <DropdownMenuItem onClick={onUnarchive}>
+                  <ArchiveRestore className="size-4" />
+                  {t(($) => $.properties.actions.unarchive)}
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem variant="destructive" onClick={onArchive}>
+                  <Archive className="size-4" />
+                  {t(($) => $.properties.actions.archive)}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null
+      }
+    />
   );
 }
 

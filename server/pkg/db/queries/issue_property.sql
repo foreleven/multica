@@ -43,6 +43,18 @@ UPDATE issue_property SET
 WHERE id = $1 AND workspace_id = $2
 RETURNING *;
 
+-- name: ReorderIssueProperties :execrows
+-- Atomic workspace property reorder. One statement updates every active
+-- property's display position so a failure leaves the whole order untouched.
+-- Archived rows remain frozen.
+UPDATE issue_property p
+SET position = (sqlc.arg('positions')::float8[])[v.ordinality],
+    updated_at = now()
+FROM unnest(sqlc.arg('ids')::uuid[]) WITH ORDINALITY AS v(id, ordinality)
+WHERE p.id = v.id
+  AND p.workspace_id = sqlc.arg('workspace_id')::uuid
+  AND p.archived_at IS NULL;
+
 -- name: SetIssuePropertyValue :one
 -- Single-key atomic write: concurrent writers on different property keys
 -- never clobber each other. Unlike SetIssueMetadataKey, a no-op still updates

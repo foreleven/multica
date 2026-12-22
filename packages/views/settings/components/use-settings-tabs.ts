@@ -10,6 +10,7 @@ import {
   FolderGit2,
   HardDrive,
   Keyboard,
+  Link2,
   MessagesSquare,
   Mic,
   Palette,
@@ -251,6 +252,9 @@ export function useVisibleSettingsTabs({
             label: t(($) => $.page.groups.connections),
             entries: [
               entry("code", t(($) => $.page.tabs.code), FolderGit2, {
+                adminOnly: true,
+              }),
+              entry("meego", t(($) => $.page.tabs.meego), Link2, {
                 adminOnly: true,
               }),
               entry(

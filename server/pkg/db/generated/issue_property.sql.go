@@ -254,6 +254,33 @@ func (q *Queries) ListIssueProperties(ctx context.Context, arg ListIssueProperti
 	return items, nil
 }
 
+const reorderIssueProperties = `-- name: ReorderIssueProperties :execrows
+UPDATE issue_property p
+SET position = ($1::float8[])[v.ordinality],
+    updated_at = now()
+FROM unnest($3::uuid[]) WITH ORDINALITY AS v(id, ordinality)
+WHERE p.id = v.id
+  AND p.workspace_id = $2::uuid
+  AND p.archived_at IS NULL
+`
+
+type ReorderIssuePropertiesParams struct {
+	Positions   []float64     `json:"positions"`
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	Ids         []pgtype.UUID `json:"ids"`
+}
+
+// Atomic workspace property reorder. One statement updates every active
+// property's display position so a failure leaves the whole order untouched.
+// Archived rows remain frozen.
+func (q *Queries) ReorderIssueProperties(ctx context.Context, arg ReorderIssuePropertiesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reorderIssueProperties, arg.Positions, arg.WorkspaceID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setIssuePropertyValue = `-- name: SetIssuePropertyValue :one
 UPDATE issue
 SET properties = jsonb_set(properties, ARRAY[$1::text], $2::jsonb, true),
