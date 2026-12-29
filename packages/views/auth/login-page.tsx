@@ -24,7 +24,6 @@ import {
 } from "@multica/ui/components/ui/input-otp";
 import { KeyRound } from "@multica/ui/icons";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
-import { KeyRound } from "@multica/ui/icons";
 import { useAuthStore } from "@multica/core/auth";
 import { useConfigStore } from "@multica/core/config";
 import { workspaceKeys } from "@multica/core/workspace/queries";

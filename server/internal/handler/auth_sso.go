@@ -213,11 +213,6 @@ func (h *Handler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if auth.IsTemporarilyDisabledUserEmail(email) {
-		writeErrorCode(w, http.StatusForbidden, googleLoginCodeAccountDisabled, auth.TemporarilyDisabledUserError)
-		return
-	}
-
 	user, isNew, err := h.findOrCreateUser(r.Context(), email)
 	if err != nil {
 		if writeGoogleLoginActionableError(w, err) {
@@ -266,7 +261,7 @@ func (h *Handler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tokenString, err := h.issueJWT(user)
+	cookieToken, tokenString, err := h.issueLoginSessions(user)
 	if err != nil {
 		if writeGoogleLoginActionableError(w, err) {
 			return
@@ -276,7 +271,7 @@ func (h *Handler) SSOLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := auth.SetAuthCookies(w, tokenString); err != nil {
+	if err := auth.SetAuthCookies(w, cookieToken); err != nil {
 		slog.Warn("failed to set auth cookies", "error", err)
 	}
 

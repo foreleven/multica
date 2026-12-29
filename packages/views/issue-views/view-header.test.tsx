@@ -20,6 +20,21 @@ const save = vi.hoisted(() => vi.fn());
 const create = vi.hoisted(() => vi.fn());
 const active = vi.hoisted(() => ({ view: null as IssueView | null }));
 const viewer = vi.hoisted(() => ({ guest: false, v1Enabled: false }));
+const meegoState = vi.hoisted(() => ({ bindings: [] as { id: string }[] }));
+
+vi.mock("@tanstack/react-query", () => ({
+  queryOptions: <T,>(options: T) => options,
+  useQuery: (options: { enabled?: boolean }) => ({
+    data: options.enabled === false ? [] : meegoState.bindings,
+    isLoading: false,
+  }),
+}));
+vi.mock("@multica/core/meego", () => ({
+  meegoBindingsOptions: (wsId: string) => ({ queryKey: ["meego", wsId] }),
+}));
+vi.mock("../issues/components/meego-import-dialog", () => ({
+  MeegoImportDialog: () => null,
+}));
 
 vi.mock("../layout/app-shell-context", () => ({
   useAppShell: () => (viewer.v1Enabled ? { v1Enabled: true } : null),
@@ -333,5 +348,19 @@ describe("IssueViewHeader sidebar star controls under Multica 1.0", () => {
     renderHeader("workspace", "header-star-v1-custom");
     await user.click(screen.getByRole("button", { name: "Untitled view" }));
     expect(await screen.findByRole("menuitem", { name: "Add to sidebar" })).toBeInTheDocument();
+  });
+});
+
+describe("IssueViewHeader Meego import button", () => {
+  it("renders a labeled button when Meego bindings are configured", () => {
+    meegoState.bindings = [{ id: "binding-1" }];
+    try {
+      renderHeader("workspace", "header-meego-import");
+      expect(screen.getByRole("button", { name: "Import from Meego" })).toHaveTextContent(
+        "Import from Meego",
+      );
+    } finally {
+      meegoState.bindings = [];
+    }
   });
 });
